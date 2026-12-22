@@ -1,0 +1,41 @@
+plugins { id 'com.android.application' }
+
+// signing/ is git-ignored. Keep the same key forever, or updates will not install over old versions.
+def signingFile = rootProject.file('signing/signing.properties')
+def signingProps = new Properties()
+if (signingFile.exists()) signingFile.withInputStream { signingProps.load(it) }
+
+android {
+    namespace 'io.github.autosimple.probe'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'io.github.autosimple.probe'
+        minSdk 21
+        // Low on purpose: legacy Bluetooth permissions, no install-time restrictions on the old unit.
+        targetSdk 28
+        versionCode 1
+        versionName '0.1.0'
+    }
+    signingConfigs {
+        release {
+            if (signingFile.exists()) {
+                storeFile rootProject.file('signing/release.jks')
+                storePassword signingProps['password']
+                keyAlias 'auto_simple'
+                keyPassword signingProps['password']
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (signingFile.exists()) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lint { disable 'ExpiredTargetSdkVersion' }
+}
