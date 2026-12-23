@@ -15,7 +15,7 @@ performance wins.
 
 ## Phone and usage (from the user, 2026-12-22)
 - Samsung S22 Ultra, Android 16, One UI 8.0, Android Auto 18.2.664664 (so the 17.4+ limits apply).
-- The **phone's own hotspot** is the shared network. This is the main risk for Headunit Server mode.
+- The **phone's own hotspot** is the shared network. Verified working.
 - APKs reach the unit through its browser, from this repo's **GitHub Releases** page.
 
 ## Target device
@@ -38,23 +38,19 @@ Read from the unit's own "About" screen (`car_spec1.jpg` to `car_spec3.jpg`):
 
 The screen labels 2 GB as "data storage"; "2 GB + 16 GB" suggests it means RAM.
 
-### Likely reality (from other AC8227L units, NOT verified on this one)
-- **Android 8.1 (SDK 27), not 11.** Reverse-engineered AC8227L units claiming Android 10 or 11 were
-  really SDK 27, on a 3.18 kernel.
-- 4x Cortex-A7 at about 1.3 GHz, 32-bit only (`armeabi-v7a`), no hardware AES instructions.
-- Weak Mali GPU, 1024x600 display.
-- Wi-Fi possibly 2.4 GHz only, sharing a radio with Bluetooth.
-- RAM can be faked too; check `/proc/meminfo`.
-
-### Must verify on the unit
-Via ADB, or a small probe APK if ADB is unavailable:
-- `getprop ro.build.version.sdk`, `ro.product.cpu.abi`, `ro.board.platform`
-- `/proc/meminfo`, `/proc/cpuinfo`, `wm size`, `wm density`
-- H.264 decoders: name, hardware or software, supported sizes and frame rates
-- 5 GHz Wi-Fi support
-- Whether Android's `BluetoothAdapter` really reaches the Bluetooth radio, or it sits on a separate
-  module hidden from apps (decides whether automatic connection is possible)
-- Which vendor app owns audio routing
+### Measured on the unit with the probe app (2026-12-23)
+- **Android 8.1 (SDK 27)**, kernel 3.18.79+, `userdebug/test-keys`, model `8227L_demo`, `armeabi-v7a` only.
+- 4 cores, max 1.118 GHz. NEON, no AES instructions.
+- Screen 1024x600, 160 dpi, 60 Hz. OpenGL ES 2.0. Audio out 48 kHz.
+- H.264: hardware `OMX.MTK.VIDEO.DECODER.AVC` (declares 480p 163, 720p 68, 1080p 30 fps) and Google's
+  software decoder. Declared rates are generic table values, not measurements.
+- RAM: MemTotal is exactly 2097152 kB with only 328 MB available. A real kernel never reports the full
+  round amount, so the figure is **probably faked** (assumed: 1 GB). Keep memory use tiny.
+- Wi-Fi: 5 GHz works. On the phone's hotspot: 5745 MHz, 135 Mbps, -35 dBm.
+- Bluetooth is visible to Android: phone connected for calls and music, and registering the Android Auto
+  RFCOMM service succeeds. Native mode looks possible.
+- **Port 5277 over the phone's hotspot works**: opened in 14 ms, protocol 1.7, status 0.
+- Vendor software is Jancar (`com.jancar.*`), not TS MainUI.
 
 ## Protocol notes
 Unofficial and reverse-engineered. Source: Open Headunit code and wiki, read 2026-12-22.
@@ -65,10 +61,13 @@ Unofficial and reverse-engineered. Source: Open Headunit code and wiki, read 202
 - Audio can be PCM or AAC-LC.
 - **Headunit Server mode:** the unit dials the phone on TCP 5277. The user starts "Start head unit
   server" in Android Auto developer settings (tap Version 10 times). No Bluetooth needed, so it is the
-  simplest to build. Reported to often fail when the phone itself is the hotspot.
+  simplest to build. **This is what the app uses.**
 - **Native mode:** Bluetooth RFCOMM, UUID `4de17a00-52cb-11e6-bdf4-0800200c9a66`. The unit sends its
   IP/port and Wi-Fi credentials; the phone joins and dials the unit (5288 in Open Headunit). Automatic,
   but needs working Bluetooth on the unit.
+- Android Auto rejects a head unit that announces no 16 kHz mono system audio sink or no microphone.
+- Acknowledge only video data messages, not codec configuration.
+- Losing and regaining video focus makes the phone restart the stream with a keyframe.
 - Android Auto 17.4+ blocks the older helper-app wireless triggers. Use only the two modes above.
 
 ## Known pitfalls on similar hardware
@@ -78,20 +77,22 @@ Unofficial and reverse-engineered. Source: Open Headunit code and wiki, read 202
 - An AC8227L unit (`8227L_demo:8.1.0`) with vendor app `com.ts.MainUI` needed "work mode 0" for sound
   and wheel keys (#1455). Our firmware is from another vendor family (JC...), so it may differ.
 
-## Design direction (proposed)
-- Request 800x480 at 30 fps, H.264. Upscale in the display hardware.
-- Hardware `MediaCodec` straight to a `SurfaceView`. No OpenGL, no TextureView, no overlays.
-- Reuse buffers; no per-frame allocation. Few threads. Keep queues short.
-- Prefer AAC audio on 2.4 GHz, compare CPU cost with PCM.
-- One activity with plain Views. No Compose, Material, AppCompat, navigation or image libraries.
-- `minSdk 21`, `armeabi-v7a`. Decide behaviour by capability checks, not by reported version.
-- No logging in the hot path of release builds.
+## App design (`app/`)
+Plain Java, no libraries, one activity.
+- `Session`: connection, TLS, framing and protocol. Reader thread plus a sender thread.
+- `Video`: `MediaCodec` straight to a `SurfaceView`. Draws only the newest decoded frame.
+- `Proto`: minimal protobuf. `Tls`: client engine, prefers ChaCha20 because the CPU has no AES.
+- `Stats`: counters shown only after a session ends. Compare these before and after each change.
+- Asks for 800x480, 30 fps, H.264. No per-frame allocation of large buffers, no logging.
+- Music and guidance are not announced, so the phone should play them over Bluetooth at no cost to us.
+- Driving status is always "unrestricted" and night mode follows the clock: the unit offers no real signals.
+- `res/raw/headunit_*.pem` is the public head unit identity that open source Android Auto projects share.
 
-### Proposed milestones
-1. Probe APK (`probe/`, written): real device facts, plus a test of port 5277 over the phone hotspot.
-2. Connect through Headunit Server, video and touch only. Measure fps, dropped frames and CPU.
-3. Audio, then microphone.
-4. Automatic connection through Native mode, if Bluetooth allows it.
+### Milestones
+1. Done: probe app.
+2. App 0.1.0: video and touch. Passes against `tools/fake_phone.py`; not yet tried with a real phone.
+3. Next: microphone. Audio over Wi-Fi only if Bluetooth audio proves bad.
+4. Automatic connection through Native mode, so the server need not be started by hand.
 
 ## References
 - https://github.com/andreknieriem/open-headunit (AGPL-3.0: distributing an app that copies its code
@@ -105,7 +106,9 @@ Unofficial and reverse-engineered. Source: Open Headunit code and wiki, read 202
 - Android SDK in `%LOCALAPPDATA%\Android\Sdk`: platform 36, build-tools 36.0.0, adb. Not on PATH.
 - `java` on PATH is Java 8. Builds need `JAVA_HOME` set to the Temurin JDK 17 in
   `C:\Program Files\Eclipse Adoptium`.
-- Build and check: `./gradlew :probe:assembleRelease :probe:lintRelease --parallel -q`
+- Build and check: `./gradlew :app:assembleRelease :app:lintRelease --parallel -q`
+- Test without a phone: run `tools/fake_phone.py` and an Android 8.1 emulator. On the emulator, as root,
+  redirect the port: `iptables -t nat -A OUTPUT -p tcp --dport 5277 -j DNAT --to-destination 10.0.2.2:5277`
 - `signing/` holds the release key and is git-ignored. **Back it up, never commit it**: with another key,
   updates will not install over the existing app.
 - Root `*.jpg` photos are git-ignored: they show the serial number and a face reflection.
