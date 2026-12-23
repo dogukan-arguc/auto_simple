@@ -132,8 +132,7 @@ final class Wireless implements Handshake.Owner {
         phoneLink = phone;
         lastCaller = phone.getRemoteDevice().getAddress();
         onStatus("the phone called, starting our Wi-Fi network");
-        Handshake talk = new Handshake(phone.getInputStream(), phone.getOutputStream(), phone, this,
-                Session.vehicleId(context));
+        Handshake talk = new Handshake(phone.getInputStream(), phone.getOutputStream(), phone, this);
         handshake = talk;
         String end = talk.run();
         handshake = null;

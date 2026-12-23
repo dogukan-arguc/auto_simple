@@ -27,7 +27,7 @@ final class Handshake {
     }
 
     /** How we introduce ourselves, here and in the session. */
-    static final String NAME = "AutoSimple", YEAR = "2026";
+    static final String NAME = "AutoSimple", YEAR = "2026", VEHICLE_ID = "auto-simple-1";
 
     private static final int START_REQUEST = 1, INFO_REQUEST = 2, INFO_RESPONSE = 3, VERSION_REQUEST = 4,
             VERSION_RESPONSE = 5, CONNECT_STATUS = 6, START_RESPONSE = 7, PING = 8, PONG = 9;
@@ -39,7 +39,6 @@ final class Handshake {
     private final OutputStream out;
     private final Closeable link;
     private final Owner owner;
-    private final String vehicleId;
 
     // Guarded by this.
     private Access access;
@@ -49,12 +48,11 @@ final class Handshake {
     private boolean finished;
     private String failure;
 
-    Handshake(InputStream in, OutputStream out, Closeable link, Owner owner, String vehicleId) {
+    Handshake(InputStream in, OutputStream out, Closeable link, Owner owner) {
         this.in = new DataInputStream(in);
         this.out = out;
         this.link = link;
         this.owner = owner;
-        this.vehicleId = vehicleId;
     }
 
     /**
@@ -65,7 +63,7 @@ final class Handshake {
      */
     String run() {
         try {
-            Proto car = new Proto().put(1, NAME).put(2, NAME).put(3, YEAR).put(4, vehicleId)
+            Proto car = new Proto().put(1, NAME).put(2, NAME).put(3, YEAR).put(4, VEHICLE_ID)
                     .put(5, NAME).put(6, NAME).put(7, "1").put(8, "1");
             // Protocol 4.2, both Wi-Fi bands.
             send(VERSION_REQUEST, new Proto().put(1, 4).put(2, 2).put(3, 2).put(5, car));

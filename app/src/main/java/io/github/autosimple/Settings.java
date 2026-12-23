@@ -5,7 +5,7 @@ import android.content.SharedPreferences;
 
 /** The few choices the app remembers. */
 final class Settings {
-    private static final String PHONE = "phone", AUTO_OPEN = "autoOpen", MUSIC_APP = "musicApp", PHONE_MIC = "phoneMic";
+    private static final String PHONE = "phone", AUTO_OPEN = "autoOpen", MUSIC_APP = "musicApp";
 
     private Settings() {}
 
@@ -24,7 +24,4 @@ final class Settings {
     /** Launcher icon (component name) of the unit's Bluetooth music app, or null. */
     static String musicApp(Context c) { return prefs(c).getString(MUSIC_APP, null); }
     static void setMusicApp(Context c, String name) { prefs(c).edit().putString(MUSIC_APP, name).apply(); }
-
-    static boolean phoneMic(Context c) { return prefs(c).getBoolean(PHONE_MIC, true); }
-    static void setPhoneMic(Context c, boolean on) { prefs(c).edit().putBoolean(PHONE_MIC, on).apply(); }
 }

@@ -250,16 +250,13 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         String[] items = {
                 "Open this app when the phone connects: " + (Settings.autoOpen(this) ? "ON" : "OFF"),
                 "Bluetooth music app to open first: " + (music == null ? "none" : music),
-                "Use the phone's microphone: " + (Settings.phoneMic(this)
-                        ? "ON (navigation may treat the car as a motorcycle)" : "OFF (no voice commands)"),
                 "Restart Bluetooth, so the phone looks for this screen again"};
         new AlertDialog.Builder(this).setTitle("Settings").setItems(items, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface dialog, int which) {
                 if (which == 0) Settings.setAutoOpen(MainActivity.this, !Settings.autoOpen(MainActivity.this));
                 if (which == 1) chooseMusicApp();
-                if (which == 2) Settings.setPhoneMic(MainActivity.this, !Settings.phoneMic(MainActivity.this));
-                if (which == 3) wireless.restartBluetooth();
-                if (which == 0 || which == 2) showSettings();
+                if (which == 2) wireless.restartBluetooth();
+                if (which == 0) showSettings();
             }
         }).show();
     }

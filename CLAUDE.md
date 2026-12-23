@@ -19,8 +19,8 @@ performance wins.
   automatic connection uses the unit's own Wi-Fi Direct network instead, so the hotspot should be off.
 - **0.1.0 on the real phone and unit (2026-12-23): works, no stutter or freezes**, rated 10/10. Maps, music
   and WhatsApp were used. The measurement screen was not photographed.
-- Priorities from the user: automatic connection is very important. The unit's own microphone is terrible,
-  so use the phone's.
+- Priorities from the user: automatic connection is very important. The unit's own microphone is terrible.
+  Voice commands do not matter much, so do **not** announce a motorcycle to get the phone's microphone.
 - Bluetooth music is silent until the unit's own "Bluetooth Music" app has been opened once, even without
   Android Auto. After that it plays in the background, next/previous included.
 - APKs reach the unit through its browser, from this repo's **GitHub Releases** page.
@@ -76,7 +76,7 @@ Unofficial and reverse-engineered. Source: Open Headunit code and wiki, read 202
 - The phone starts Native mode on a Bluetooth *connect event*. If the link is already up when our app
   starts, it may never call; restarting the unit's Bluetooth creates the event.
 - Vehicle type 3 (motorcycle) is the only type that may come without a microphone, and then the phone uses
-  its own. The phone remembers the type per vehicle id. Navigation might pick two-wheeler routes (untested).
+  its own. The phone remembers the type per vehicle id. Rejected by the user: it could affect routes.
 - Before Android 10 the only way to ask for 5 GHz Wi-Fi Direct is the hidden `setWifiP2pChannels`, while no
   group exists. The unit cannot report which band it got.
 - A unit that hosts a network but has joined none keeps scanning, which can cost dropouts. No fix without root.
@@ -100,7 +100,7 @@ Plain Java, no libraries, one activity.
 - `Wireless`: waits for the phone on Bluetooth and on port 5288. `Handshake` is the Bluetooth talk, free of
   Android classes. `WifiGroup` starts the Wi-Fi Direct network, only once the phone has called.
 - `StartReceiver`: opens the app at boot or when the known phone's Bluetooth connects.
-- `Settings`: open automatically, Bluetooth music app to visit briefly, phone microphone.
+- `Settings`: open automatically, Bluetooth music app to visit briefly.
 - `Video`: `MediaCodec` straight to a `SurfaceView`. Draws only the newest decoded frame.
 - `Proto`: minimal protobuf. `Tls`: client engine, prefers ChaCha20 because the CPU has no AES.
 - `Stats`: counters shown only after a session ends. Compare these before and after each change.
@@ -112,7 +112,7 @@ Plain Java, no libraries, one activity.
 ### Milestones
 1. Done: probe app.
 2. Done: app 0.1.0, video and touch. Works in the car.
-3. App 0.2.0: automatic connection, Bluetooth music opener, phone microphone. Tested on a computer and an
+3. App 0.2.0: automatic connection, Bluetooth music opener. No voice commands: microphone requests are refused. Tested on a computer and an
    emulator only: the emulator has no Bluetooth or Wi-Fi Direct, so **those parts are untested until the car**.
 4. Audio over Wi-Fi only if Bluetooth audio proves bad.
 

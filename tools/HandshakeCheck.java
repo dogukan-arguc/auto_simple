@@ -34,7 +34,7 @@ final class HandshakeCheck {
                 return a;
             }
             public void onStatus(String status) { System.out.println("  status: " + status); }
-        }, "id");
+        });
         end = null;
         unit = new Thread(() -> end = talk.run());
         unit.start();

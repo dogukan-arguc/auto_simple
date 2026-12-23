@@ -449,14 +449,7 @@ final class Session {
         if (surfaceReady) sendVideoFocus(true);
     }
 
-    /** The phone remembers the vehicle type for each id, so another type needs another id. */
-    static String vehicleId(Context context) {
-        return Settings.phoneMic(context) ? "auto-simple-1-moto" : "auto-simple-1";
-    }
-
-    private Proto describeHeadUnit() {
-        boolean phoneMic = Settings.phoneMic(context);
-        String id = vehicleId(context);
+    private static Proto describeHeadUnit() {
         Proto sensors = new Proto()
                 .put(1, new Proto().put(1, SENSOR_DRIVING_STATUS))
                 .put(1, new Proto().put(1, SENSOR_NIGHT));
@@ -465,26 +458,24 @@ final class Session {
         Proto videoSink = new Proto().put(1, 3).put(4, videoConfig).put(5, 1);
         Proto touch = new Proto().put(2, new Proto().put(1, Video.WIDTH).put(2, Video.HEIGHT));
         Proto voice = new Proto().put(1, 16000).put(2, 16).put(3, 1);
-        // Android Auto refuses a head unit without this sink. Music and guidance are not announced,
+        // Android Auto refuses a head unit without this sink and a microphone. Music and guidance are not announced,
         // so the phone keeps playing them over Bluetooth at no cost to this app.
         Proto systemAudio = new Proto().put(1, 1).put(2, 2).put(3, voice);
-        // Vehicle type 1 is a car, 3 a motorcycle. Only a motorcycle may come without a microphone, and
-        // then the phone listens with its own.
-        Proto info = new Proto().put(1, Handshake.NAME).put(2, Handshake.NAME).put(3, Handshake.YEAR).put(4, id)
-                .put(5, Handshake.NAME).put(6, Handshake.NAME).put(7, "1").put(8, "1").put(9, phoneMic ? 3 : 1);
-        Proto all = new Proto()
+        Proto microphone = new Proto().put(1, 1).put(2, voice);
+        Proto info = new Proto().put(1, Handshake.NAME).put(2, Handshake.NAME).put(3, Handshake.YEAR).put(4, Handshake.VEHICLE_ID)
+                .put(5, Handshake.NAME).put(6, Handshake.NAME).put(7, "1").put(8, "1").put(9, 1); // a car
+        return new Proto()
                 .put(1, new Proto().put(1, CH_SENSOR).put(2, sensors))
                 .put(1, new Proto().put(1, CH_VIDEO).put(3, videoSink))
                 .put(1, new Proto().put(1, CH_INPUT).put(4, touch))
                 .put(1, new Proto().put(1, CH_SYSTEM_AUDIO).put(3, systemAudio))
-                .put(2, Handshake.NAME).put(3, Handshake.NAME).put(4, Handshake.YEAR).put(5, id)
+                .put(1, new Proto().put(1, CH_MIC).put(5, microphone))
+                .put(2, Handshake.NAME).put(3, Handshake.NAME).put(4, Handshake.YEAR).put(5, Handshake.VEHICLE_ID)
                 .put(6, 0) // left-hand drive
                 .put(7, Handshake.NAME).put(8, Handshake.NAME).put(9, "1").put(10, "1")
                 .put(11, 0)
                 .put(14, "Auto Simple")
                 .put(17, info);
-        if (!phoneMic) all.put(1, new Proto().put(1, CH_MIC).put(5, new Proto().put(1, 1).put(2, voice)));
-        return all;
     }
 
     // ---- Sending ----
