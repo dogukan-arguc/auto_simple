@@ -19,6 +19,12 @@ performance wins.
   automatic connection uses the unit's own Wi-Fi Direct network instead, so the hotspot should be off.
 - **0.1.0 on the real phone and unit (2026-12-23): works, no stutter or freezes**, rated 10/10. Maps, music
   and WhatsApp were used. The measurement screen was not photographed.
+- **First measurement (2026-12-23, 0.2.x, automatic connection):** 292 s, 8425 frames
+  received, 8384 shown, 39 skipped, 0 dropped, 28.7 fps, 1.16 Mbps, decode 75 ms average and 673 ms worst,
+  app CPU 17% of one core, hardware decoder, 0 restarts, cipher AES-128-GCM (not ChaCha20). Baseline to compare with.
+- **The automatic connection works in the car**: with the app open, it starts once Bluetooth connects. No
+  stutter felt, and Bluetooth music starts by itself. But after switching the ignition off and on, the app did
+  not open when Bluetooth connected (0.2.x). Cause unknown; see milestone 4.
 - Priorities from the user: automatic connection is very important. The unit's own microphone is terrible.
   Voice commands do not matter much, so do **not** announce a motorcycle to get the phone's microphone.
 - Bluetooth music is silent until the unit's own "Bluetooth Music" app has been opened once, even without
@@ -99,7 +105,9 @@ Plain Java, no libraries, one activity.
   over a connection from `Wireless`.
 - `Wireless`: waits for the phone on Bluetooth and on port 5288. `Handshake` is the Bluetooth talk, free of
   Android classes. `WifiGroup` starts the Wi-Fi Direct network, only once the phone has called.
-- `StartReceiver`: opens the app at boot or when the known phone's Bluetooth connects.
+- `StartReceiver`: opens the app at boot, on wake-up or when the known phone's Bluetooth connects.
+- `WatchService`: foreground service that keeps the process alive and hears the screen turning on. No timers.
+- `StartLog`: last 40 start and connection events, in Settings. The way to diagnose ignition problems.
 - `Settings`: open automatically, Bluetooth music app to visit briefly.
 - `Video`: `MediaCodec` straight to a `SurfaceView`. Draws only the newest decoded frame.
 - `Proto`: minimal protobuf. `Tls`: client engine, prefers ChaCha20 because the CPU has no AES.
@@ -112,9 +120,13 @@ Plain Java, no libraries, one activity.
 ### Milestones
 1. Done: probe app.
 2. Done: app 0.1.0, video and touch. Works in the car.
-3. App 0.2.0: automatic connection, Bluetooth music opener. No voice commands: microphone requests are refused. Tested on a computer and an
-   emulator only: the emulator has no Bluetooth or Wi-Fi Direct, so **those parts are untested until the car**.
-4. Audio over Wi-Fi only if Bluetooth audio proves bad.
+3. Done: app 0.2.x, automatic connection and Bluetooth music opener. Works in the car. No voice commands:
+   microphone requests are refused.
+4. App 0.3.0: open by itself after the ignition. Fixed: a session left over from before the unit slept made the
+   app ignore Bluetooth. Added more wake-up signals and the start log. Emulator tests pass for boot, wake-up and
+   a stale session; the Bluetooth trigger is **untested until the car**. If the log shows no event at all after
+   the ignition, the vendor firmware probably force-stops apps, and only a setting on the unit can help.
+5. Audio over Wi-Fi only if Bluetooth audio proves bad.
 
 ## References
 - https://github.com/andreknieriem/open-headunit (AGPL-3.0: distributing an app that copies its code

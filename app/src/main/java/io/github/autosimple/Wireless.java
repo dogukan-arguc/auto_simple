@@ -131,6 +131,7 @@ final class Wireless implements Handshake.Owner {
         }
         phoneLink = phone;
         lastCaller = phone.getRemoteDevice().getAddress();
+        StartLog.add(context, "the phone called over Bluetooth");
         onStatus("the phone called, starting our Wi-Fi network");
         Handshake talk = new Handshake(phone.getInputStream(), phone.getOutputStream(), phone, this);
         handshake = talk;

@@ -16,6 +16,7 @@ import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
@@ -45,8 +46,15 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     /** Intent extra: the known phone's Bluetooth has just connected. */
     static final String PHONE_ARRIVED = "phoneArrived";
-    /** True while video is running, so that Bluetooth events do not pull the app to the front. */
-    static volatile boolean projecting;
+    /** The phone answers our ping every 4 s. A longer silence means the unit slept or the phone left. */
+    private static final int STALE_MS = 6000;
+    /** A phone that comes back sooner than this was a dropout, so it does not pull the app to the front. */
+    private static final int DROPOUT_MS = 60_000;
+
+    /** Whether the app is on the screen. Used on the UI thread. */
+    static boolean visible;
+    /** The session that is sending video, or null. Used on the UI thread. */
+    private static Session projector;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable retry = new Runnable() {
@@ -66,7 +74,6 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private SocketChannel incoming;
     private WifiManager.WifiLock wifiLock;
     private Session session;
-    private boolean visible;
     private boolean showingVideo;
     /** Set by the Back button: wait for a tap instead of reconnecting. */
     private boolean paused;
@@ -74,6 +81,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private String lastStats = "";
     private boolean musicAppOpened;
     private boolean bluetoothRestarted;
+    private long projectedMs = -DROPOUT_MS;
+
+    /** True while video is really running, so that Bluetooth events do not pull the app to the front. */
+    static boolean isProjecting() { return projector != null && projector.silenceMs() < STALE_MS; }
 
     @SuppressLint("ClickableViewAccessibility") // Touches belong to the phone's interface, not to this view.
     @Override
@@ -117,13 +128,18 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
         wireless = new Wireless(this, this);
         wireless.start();
+        StartLog.add(this, "app opened");
+        WatchService.update(this);
         ui.post(check);
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (intent.getBooleanExtra(PHONE_ARRIVED, false)) resume();
+        if (!intent.getBooleanExtra(PHONE_ARRIVED, false)) return;
+        // Left over from before the unit slept. onClosed connects again.
+        if (projector != null && !isProjecting()) projector.close("The unit was asleep");
+        resume();
     }
 
     @Override
@@ -147,7 +163,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         wireless.stop();
         if (session != null) session.close("App closed");
         session = null;
-        projecting = false;
+        projector = null;
+        visible = false;
         closeIncoming();
         wifiLock.release();
         super.onDestroy();
@@ -178,7 +195,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private void resume() {
         paused = false;
-        wireless.setAccepting(session == null || !projecting || session.isIncoming);
+        wireless.setAccepting(session == null || projector == null || session.isIncoming);
         connect();
     }
 
@@ -194,7 +211,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private void showStatus(String text) {
         message = text;
-        showingVideo = projecting = false;
+        if (projector != null) projectedMs = SystemClock.elapsedRealtime();
+        projector = null;
+        showingVideo = false;
         status.setText(message + "\n\n" + wireless.describe() + (paused ? "" : HELP) + lastStats);
         statusPage.setVisibility(View.VISIBLE);
     }
@@ -216,7 +235,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         if (!musicAppOpened && wireless.isMusicLinked()) openMusicApp();
         // Only for a phone that has connected this way before, only once, and never during a call.
         AudioManager audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-        if (!projecting && !bluetoothRestarted && Settings.phone(this) != null
+        if (projector == null && !bluetoothRestarted && Settings.phone(this) != null
                 && audio.getMode() == AudioManager.MODE_NORMAL && wireless.isPhoneSilent(PHONE_SILENT_MS)) {
             bluetoothRestarted = true;
             wireless.restartBluetooth();
@@ -250,15 +269,26 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         String[] items = {
                 "Open this app when the phone connects: " + (Settings.autoOpen(this) ? "ON" : "OFF"),
                 "Bluetooth music app to open first: " + (music == null ? "none" : music),
-                "Restart Bluetooth, so the phone looks for this screen again"};
+                "Restart Bluetooth, so the phone looks for this screen again",
+                "Start log (photograph it when the app did not open by itself)"};
         new AlertDialog.Builder(this).setTitle("Settings").setItems(items, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface dialog, int which) {
                 if (which == 0) Settings.setAutoOpen(MainActivity.this, !Settings.autoOpen(MainActivity.this));
                 if (which == 1) chooseMusicApp();
                 if (which == 2) wireless.restartBluetooth();
-                if (which == 0) showSettings();
+                if (which == 3) showStartLog();
+                if (which == 0) {
+                    WatchService.update(MainActivity.this);
+                    showSettings();
+                }
             }
         }).show();
+    }
+
+    private void showStartLog() {
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Start log, newest first")
+                .setMessage(StartLog.read(this)).show();
+        ((TextView) dialog.findViewById(android.R.id.message)).setTextSize(13);
     }
 
     private void chooseMusicApp() {
@@ -300,8 +330,14 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             public void run() {
                 closeIncoming();
                 incoming = phone;
-                if (isDestroyed()) closeIncoming();
-                else if (session == null) connect();
+                if (isDestroyed()) {
+                    closeIncoming();
+                    return;
+                }
+                if (!visible && projector == null && SystemClock.elapsedRealtime() - projectedMs > DROPOUT_MS) {
+                    StartReceiver.open(MainActivity.this);
+                }
+                if (session == null) connect();
                 else session.close("The phone connected again"); // onClosed starts the new session
             }
         });
@@ -336,7 +372,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         ui.post(new Runnable() {
             public void run() {
                 if (session == null) return;
-                showingVideo = projecting = true;
+                showingVideo = true;
+                projector = session;
+                StartLog.add(MainActivity.this, "video started");
+                WatchService.update(MainActivity.this); // the phone may be known only now
                 // The manual connection works, so do not let an automatic one interrupt it.
                 if (!session.isIncoming) wireless.setAccepting(false);
                 statusPage.setVisibility(View.GONE);
@@ -357,6 +396,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             public void run() {
                 if (session == null) return; // the activity is gone
                 boolean wasIncoming = session.isIncoming;
+                if (projector != null) StartLog.add(MainActivity.this, "video ended: " + reason);
                 session = null;
                 wifiLock.release();
                 if (stats.framesReceived > 0) lastStats = "\n\n" + stats.summary();

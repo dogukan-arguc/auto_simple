@@ -114,6 +114,9 @@ final class Session {
         }
     }
 
+    /** Time since the phone last sent anything, counting the time the unit was asleep. */
+    long silenceMs() { return SystemClock.elapsedRealtime() - lastReceivedMs; }
+
     /** UI thread. On null this returns only once the decoder no longer uses the old surface. */
     void setSurface(Surface surface) {
         surfaceReady = surface != null;
