@@ -15,7 +15,14 @@ performance wins.
 
 ## Phone and usage (from the user, 2026-12-22)
 - Samsung S22 Ultra, Android 16, One UI 8.0, Android Auto 18.2.664664 (so the 17.4+ limits apply).
-- The **phone's own hotspot** is the shared network. Verified working.
+- The **phone's own hotspot** was the shared network for the manual connection. Verified working. The
+  automatic connection uses the unit's own Wi-Fi Direct network instead, so the hotspot should be off.
+- **0.1.0 on the real phone and unit (2026-12-23): works, no stutter or freezes**, rated 10/10. Maps, music
+  and WhatsApp were used. The measurement screen was not photographed.
+- Priorities from the user: automatic connection is very important. The unit's own microphone is terrible,
+  so use the phone's.
+- Bluetooth music is silent until the unit's own "Bluetooth Music" app has been opened once, even without
+  Android Auto. After that it plays in the background, next/previous included.
 - APKs reach the unit through its browser, from this repo's **GitHub Releases** page.
 
 ## Target device
@@ -61,11 +68,20 @@ Unofficial and reverse-engineered. Source: Open Headunit code and wiki, read 202
 - Audio can be PCM or AAC-LC.
 - **Headunit Server mode:** the unit dials the phone on TCP 5277. The user starts "Start head unit
   server" in Android Auto developer settings (tap Version 10 times). No Bluetooth needed, so it is the
-  simplest to build. **This is what the app uses.**
+  simplest to build. The app's manual fallback.
 - **Native mode:** Bluetooth RFCOMM, UUID `4de17a00-52cb-11e6-bdf4-0800200c9a66`. The unit sends its
   IP/port and Wi-Fi credentials; the phone joins and dials the unit (5288 in Open Headunit). Automatic,
-  but needs working Bluetooth on the unit.
-- Android Auto rejects a head unit that announces no 16 kHz mono system audio sink or no microphone.
+  but needs working Bluetooth on the unit. The app's automatic connection. Messages are a 2 byte length,
+  a 2 byte type and protobuf; see `Handshake`.
+- The phone starts Native mode on a Bluetooth *connect event*. If the link is already up when our app
+  starts, it may never call; restarting the unit's Bluetooth creates the event.
+- Vehicle type 3 (motorcycle) is the only type that may come without a microphone, and then the phone uses
+  its own. The phone remembers the type per vehicle id. Navigation might pick two-wheeler routes (untested).
+- Before Android 10 the only way to ask for 5 GHz Wi-Fi Direct is the hidden `setWifiP2pChannels`, while no
+  group exists. The unit cannot report which band it got.
+- A unit that hosts a network but has joined none keeps scanning, which can cost dropouts. No fix without root.
+- Android Auto rejects a head unit that announces no 16 kHz mono system audio sink, or no microphone (one
+  exception, below).
 - Acknowledge only video data messages, not codec configuration.
 - Losing and regaining video focus makes the phone restart the stream with a keyframe.
 - Android Auto 17.4+ blocks the older helper-app wireless triggers. Use only the two modes above.
@@ -79,7 +95,12 @@ Unofficial and reverse-engineered. Source: Open Headunit code and wiki, read 202
 
 ## App design (`app/`)
 Plain Java, no libraries, one activity.
-- `Session`: connection, TLS, framing and protocol. Reader thread plus a sender thread.
+- `Session`: connection, TLS, framing and protocol. Reader thread plus a sender thread. Dials 5277 or takes
+  over a connection from `Wireless`.
+- `Wireless`: waits for the phone on Bluetooth and on port 5288. `Handshake` is the Bluetooth talk, free of
+  Android classes. `WifiGroup` starts the Wi-Fi Direct network, only once the phone has called.
+- `StartReceiver`: opens the app at boot or when the known phone's Bluetooth connects.
+- `Settings`: open automatically, Bluetooth music app to visit briefly, phone microphone.
 - `Video`: `MediaCodec` straight to a `SurfaceView`. Draws only the newest decoded frame.
 - `Proto`: minimal protobuf. `Tls`: client engine, prefers ChaCha20 because the CPU has no AES.
 - `Stats`: counters shown only after a session ends. Compare these before and after each change.
@@ -90,9 +111,10 @@ Plain Java, no libraries, one activity.
 
 ### Milestones
 1. Done: probe app.
-2. App 0.1.0: video and touch. Passes against `tools/fake_phone.py`; not yet tried with a real phone.
-3. Next: microphone. Audio over Wi-Fi only if Bluetooth audio proves bad.
-4. Automatic connection through Native mode, so the server need not be started by hand.
+2. Done: app 0.1.0, video and touch. Works in the car.
+3. App 0.2.0: automatic connection, Bluetooth music opener, phone microphone. Tested on a computer and an
+   emulator only: the emulator has no Bluetooth or Wi-Fi Direct, so **those parts are untested until the car**.
+4. Audio over Wi-Fi only if Bluetooth audio proves bad.
 
 ## References
 - https://github.com/andreknieriem/open-headunit (AGPL-3.0: distributing an app that copies its code
@@ -109,6 +131,8 @@ Plain Java, no libraries, one activity.
 - Build and check: `./gradlew :app:assembleRelease :app:lintRelease --parallel -q`
 - Test without a phone: run `tools/fake_phone.py` and an Android 8.1 emulator. On the emulator, as root,
   redirect the port: `iptables -t nat -A OUTPUT -p tcp --dport 5277 -j DNAT --to-destination 10.0.2.2:5277`
+- The same script with `DIAL=port` plays a phone that connects to us. `tools/HandshakeCheck.java` checks the
+  Bluetooth talk; the commands are in its header.
 - `signing/` holds the release key and is git-ignored. **Back it up, never commit it**: with another key,
   updates will not install over the existing app.
 - Root `*.jpg` photos are git-ignored: they show the serial number and a face reflection.

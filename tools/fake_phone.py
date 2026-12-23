@@ -1,10 +1,12 @@
 """Plays the phone's side of Android Auto so the app can be tested without a phone.
 
 Usage: python fake_phone.py CERT.pem KEY.pem VIDEO.h264 [seconds] [openssl cipher list]
+Waits on port 5277 as the head unit server does. With DIAL=port in the environment it connects to that local
+port instead, as a phone does after the Bluetooth talk (first: adb forward tcp:port tcp:5288).
 CERT/KEY: any self-signed RSA pair. VIDEO: Annex B H.264, 800x480, one slice per picture.
 Exits with an error if the head unit breaks the protocol.
 """
-import re, socket, ssl, struct, sys, threading, time
+import os, re, socket, ssl, struct, sys, threading, time
 
 CERT, KEY, VIDEO = sys.argv[1:4]
 SECONDS = float(sys.argv[4]) if len(sys.argv) > 4 else 20
@@ -220,7 +222,10 @@ class Phone:
 
 
 if __name__ == "__main__":
-    server = socket.create_server(("127.0.0.1", 5277))
-    client, _ = server.accept()
-    server.close()
+    if os.environ.get("DIAL"):
+        client = socket.create_connection(("127.0.0.1", int(os.environ["DIAL"])))
+    else:
+        server = socket.create_server(("127.0.0.1", 5277))
+        client, _ = server.accept()
+        server.close()
     Phone(client).run()

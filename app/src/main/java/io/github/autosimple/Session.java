@@ -23,7 +23,8 @@ import javax.net.ssl.SSLEngineResult;
 import javax.net.ssl.SSLEngineResult.HandshakeStatus;
 
 /**
- * One connection to Android Auto's head unit server on the phone.
+ * One Android Auto connection. Either the phone has already connected to us (see Wireless), or we
+ * dial the head unit server that the user started on the phone.
  *
  * The reader thread receives, decrypts, feeds the decoder and acknowledges. A second thread sends
  * touches and pings, because network writes are not allowed on the UI thread.
@@ -56,6 +57,7 @@ final class Session {
 
     private final Context context;
     private final Listener listener;
+    final boolean isIncoming;
     private final Stats stats = new Stats();
     private final Video video = new Video(stats);
     private final HandlerThread senderThread = new HandlerThread("aa-sender");
@@ -82,9 +84,12 @@ final class Session {
     private final ByteBuffer plain = ByteBuffer.allocateDirect(16 * 1024);
     private final ByteBuffer wire = ByteBuffer.allocateDirect(4 + 2 * TLS_RECORD);
 
-    Session(Context context, Listener listener) {
+    /** @param incoming a connection the phone made, or null to dial the phone */
+    Session(Context context, SocketChannel incoming, Listener listener) {
         this.context = context.getApplicationContext();
         this.listener = listener;
+        channel = incoming;
+        isIncoming = incoming != null;
         in.limit(0);
         senderThread.start();
         sender = new Handler(senderThread.getLooper());
@@ -146,7 +151,10 @@ final class Session {
     private void runConnection() {
         String reason;
         try {
-            connect();
+            if (!isIncoming) dial();
+            channel.socket().setTcpNoDelay(true);
+            lastReceivedMs = SystemClock.elapsedRealtime();
+            sender.postDelayed(silenceCheck, SILENCE_LIMIT_MS);
             listener.onStatus("Phone found. Starting Android Auto...");
             handshake();
             secure = true;
@@ -163,7 +171,7 @@ final class Session {
         listener.onClosed(reason, stats);
     }
 
-    private void connect() throws IOException {
+    private void dial() throws IOException {
         ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
         Network wifi = null;
         for (Network network : cm.getAllNetworks()) {
@@ -179,14 +187,11 @@ final class Session {
         if (closed) socket.close();
         // Android may avoid a Wi-Fi network without internet, so tie the socket to it.
         wifi.bindSocket(socket.socket());
-        socket.socket().setTcpNoDelay(true);
         try {
             socket.socket().connect(new InetSocketAddress(phone, PORT), CONNECT_TIMEOUT_MS);
         } catch (IOException e) {
             throw new IOException("Head unit server is not running on the phone (" + phone.getHostAddress() + ")", e);
         }
-        lastReceivedMs = SystemClock.elapsedRealtime();
-        sender.postDelayed(silenceCheck, SILENCE_LIMIT_MS);
     }
 
     private static InetAddress gateway(LinkProperties link) {
@@ -397,7 +402,7 @@ final class Session {
                 mediaSessions[ch] = (int) Proto.get(body, 1, 0);
                 if (ch == CH_VIDEO) listener.onVideoStarted();
                 break;
-            case 0x8005: // microphone request: not supported yet
+            case 0x8005: // microphone request: only announced, never recorded
                 send(ch, 0x8006, new Proto().put(1, -7).put(2, 0));
                 break;
             case 0x8007: // video focus request
@@ -444,7 +449,14 @@ final class Session {
         if (surfaceReady) sendVideoFocus(true);
     }
 
-    private static Proto describeHeadUnit() {
+    /** The phone remembers the vehicle type for each id, so another type needs another id. */
+    static String vehicleId(Context context) {
+        return Settings.phoneMic(context) ? "auto-simple-1-moto" : "auto-simple-1";
+    }
+
+    private Proto describeHeadUnit() {
+        boolean phoneMic = Settings.phoneMic(context);
+        String id = vehicleId(context);
         Proto sensors = new Proto()
                 .put(1, new Proto().put(1, SENSOR_DRIVING_STATUS))
                 .put(1, new Proto().put(1, SENSOR_NIGHT));
@@ -453,24 +465,26 @@ final class Session {
         Proto videoSink = new Proto().put(1, 3).put(4, videoConfig).put(5, 1);
         Proto touch = new Proto().put(2, new Proto().put(1, Video.WIDTH).put(2, Video.HEIGHT));
         Proto voice = new Proto().put(1, 16000).put(2, 16).put(3, 1);
-        // Android Auto refuses a head unit without this sink and a microphone. Music and guidance are
-        // not announced, so the phone keeps playing them over Bluetooth at no cost to this app.
+        // Android Auto refuses a head unit without this sink. Music and guidance are not announced,
+        // so the phone keeps playing them over Bluetooth at no cost to this app.
         Proto systemAudio = new Proto().put(1, 1).put(2, 2).put(3, voice);
-        Proto microphone = new Proto().put(1, 1).put(2, voice);
-        Proto info = new Proto().put(1, "AutoSimple").put(2, "AutoSimple").put(3, "2026").put(4, "auto-simple-1")
-                .put(5, "AutoSimple").put(6, "AutoSimple").put(7, "1").put(8, "1").put(9, 1);
-        return new Proto()
+        // Vehicle type 1 is a car, 3 a motorcycle. Only a motorcycle may come without a microphone, and
+        // then the phone listens with its own.
+        Proto info = new Proto().put(1, Handshake.NAME).put(2, Handshake.NAME).put(3, Handshake.YEAR).put(4, id)
+                .put(5, Handshake.NAME).put(6, Handshake.NAME).put(7, "1").put(8, "1").put(9, phoneMic ? 3 : 1);
+        Proto all = new Proto()
                 .put(1, new Proto().put(1, CH_SENSOR).put(2, sensors))
                 .put(1, new Proto().put(1, CH_VIDEO).put(3, videoSink))
                 .put(1, new Proto().put(1, CH_INPUT).put(4, touch))
                 .put(1, new Proto().put(1, CH_SYSTEM_AUDIO).put(3, systemAudio))
-                .put(1, new Proto().put(1, CH_MIC).put(5, microphone))
-                .put(2, "AutoSimple").put(3, "AutoSimple").put(4, "2026").put(5, "auto-simple-1")
+                .put(2, Handshake.NAME).put(3, Handshake.NAME).put(4, Handshake.YEAR).put(5, id)
                 .put(6, 0) // left-hand drive
-                .put(7, "AutoSimple").put(8, "AutoSimple").put(9, "1").put(10, "1")
+                .put(7, Handshake.NAME).put(8, Handshake.NAME).put(9, "1").put(10, "1")
                 .put(11, 0)
                 .put(14, "Auto Simple")
                 .put(17, info);
+        if (!phoneMic) all.put(1, new Proto().put(1, CH_MIC).put(5, new Proto().put(1, 1).put(2, voice)));
+        return all;
     }
 
     // ---- Sending ----
