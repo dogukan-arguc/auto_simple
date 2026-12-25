@@ -24,7 +24,12 @@ performance wins.
   app CPU 17% of one core, hardware decoder, 0 restarts, cipher AES-128-GCM (not ChaCha20). Baseline to compare with.
 - **The automatic connection works in the car**: with the app open, it starts once Bluetooth connects. No
   stutter felt, and Bluetooth music starts by itself. But after switching the ignition off and on, the app did
-  not open when Bluetooth connected (0.2.x). Cause unknown; see milestone 4.
+  not open when Bluetooth connected (0.2.x and 0.3.0). The user can live with opening it by hand.
+- **Why (start log, 0.3.0, 2026-12-25):** the ignition does not reboot the unit (up for 11 days), it sleeps, and
+  our process is gone afterwards. No event was logged between a running session and the next manual start: no
+  screen off, no service restart, no Bluetooth broadcast. That fits a vendor **force-stop** (inferred, not seen
+  directly), and Android gives a force-stopped app no events. The unit has no auto start setting. Opened by
+  hand, the app shows video 6 to 10 s later.
 - Priorities from the user: automatic connection is very important. The unit's own microphone is terrible.
   Voice commands do not matter much, so do **not** announce a motorcycle to get the phone's microphone.
 - Bluetooth music is silent until the unit's own "Bluetooth Music" app has been opened once, even without
@@ -122,10 +127,10 @@ Plain Java, no libraries, one activity.
 2. Done: app 0.1.0, video and touch. Works in the car.
 3. Done: app 0.2.x, automatic connection and Bluetooth music opener. Works in the car. No voice commands:
    microphone requests are refused.
-4. App 0.3.0: open by itself after the ignition. Fixed: a session left over from before the unit slept made the
-   app ignore Bluetooth. Added more wake-up signals and the start log. Emulator tests pass for boot, wake-up and
-   a stale session; the Bluetooth trigger is **untested until the car**. If the log shows no event at all after
-   the ignition, the vendor firmware probably force-stops apps, and only a setting on the unit can help.
+4. Tried: app 0.3.0, open by itself after the ignition. Does not work in the car, see "Why" above.
+   Notification access does not help either: in the emulator Android did not bring the app back after a
+   force-stop (0 of 12), only after a second one. Untried: choosing the app as the unit's navigation app, and
+   finding the vendor's exception list through adb (`userdebug` build, so `adb root` may work).
 5. Audio over Wi-Fi only if Bluetooth audio proves bad.
 
 ## References
